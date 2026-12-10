@@ -1135,7 +1135,7 @@ export class PostgresStore implements Store {
     const id = createId();
     const result = await this.pool.query(`insert into orders.orders (id,order_no,account_id,account_name,buyer_id,buyer_name,buyer_nickname,buyer_avatar_url,item_id,item_title,amount_minor,payment_status,order_status,delivery_status,after_sales_status,delivery_type,created_at,updated_at,delivery_fail_reason,conversation_id,product_id,config_version,source,source_payload_digest,sku_spec,reviewed_at)
       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,1,'xianyu',$22,$23,$24)
-      on conflict (account_id,order_no) do update set account_name=coalesce(excluded.account_name,orders.orders.account_name),buyer_id=excluded.buyer_id,buyer_name=excluded.buyer_name,buyer_nickname=excluded.buyer_nickname,buyer_avatar_url=excluded.buyer_avatar_url,item_id=excluded.item_id,item_title=excluded.item_title,amount_minor=excluded.amount_minor,payment_status=excluded.payment_status,order_status=excluded.order_status,delivery_status=excluded.delivery_status,after_sales_status=excluded.after_sales_status,delivery_type=excluded.delivery_type,created_at=excluded.created_at,updated_at=$18,delivery_fail_reason=excluded.delivery_fail_reason,conversation_id=coalesce(excluded.conversation_id,orders.orders.conversation_id),product_id=excluded.product_id,config_version=orders.orders.config_version+1,source='xianyu',source_payload_digest=excluded.source_payload_digest,sku_spec=excluded.sku_spec,reviewed_at=coalesce(excluded.reviewed_at,orders.orders.reviewed_at)
+      on conflict (account_id,order_no) do update set account_name=coalesce(excluded.account_name,orders.orders.account_name),buyer_id=excluded.buyer_id,buyer_name=excluded.buyer_name,buyer_nickname=excluded.buyer_nickname,buyer_avatar_url=excluded.buyer_avatar_url,item_id=excluded.item_id,item_title=excluded.item_title,amount_minor=excluded.amount_minor,payment_status=excluded.payment_status,order_status=excluded.order_status,delivery_status=case when orders.orders.order_status='closed' and orders.orders.delivery_status in ('cancelled','delivered','failed','partially_delivered') then orders.orders.delivery_status else excluded.delivery_status end,after_sales_status=excluded.after_sales_status,delivery_type=excluded.delivery_type,created_at=excluded.created_at,updated_at=$18,delivery_fail_reason=case when orders.orders.order_status='closed' and orders.orders.delivery_status in ('cancelled','delivered','failed','partially_delivered') then orders.orders.delivery_fail_reason else excluded.delivery_fail_reason end,conversation_id=coalesce(excluded.conversation_id,orders.orders.conversation_id),product_id=excluded.product_id,config_version=orders.orders.config_version+1,source='xianyu',source_payload_digest=excluded.source_payload_digest,sku_spec=excluded.sku_spec,reviewed_at=coalesce(excluded.reviewed_at,orders.orders.reviewed_at)
       returning *, (xmax = 0) as inserted`, [id, input.item.orderNo, input.accountId, input.accountName ?? null, input.item.buyerId, input.item.buyerName, input.item.buyerNickname ?? null, input.item.buyerAvatarUrl ?? null, input.item.itemId, input.item.itemTitle, input.item.amountMinor, input.item.paymentStatus, input.item.orderStatus, input.item.deliveryStatus, input.item.afterSalesStatus, input.item.deliveryType, input.item.createdAt, input.syncedAt, input.item.deliveryFailReason ?? null, conversationId ?? null, linkedProductId ?? null, input.item.sourcePayloadDigest, input.item.skuSpec ?? null, input.item.reviewedAt ?? null]);
     const row = result.rows[0];
     const enriched = await this.getOrder(input.adminId, input.item.orderNo, input.accountId);
@@ -1553,8 +1553,17 @@ export class PostgresStore implements Store {
       if (!guarded.rows[0] && new Date(String(row.lease_until)).getTime() <= Date.now()) { await this.expireCouponReservations(client); throw new Error('COUPON_RESERVATION_EXPIRED'); }
       const expectedItems = await client.query('select count(*)::int as count from coupons.coupon_reservation_items where reservation_id=$1', [input.reservationId]);
       const expectedItemCount = Number(expectedItems.rows[0]?.count ?? 0);
-      const reusable = await client.query(`update coupons.coupon_items i set status='available',reserved_until=null,consumed_at=null
-        where i.status='reserved' and i.id in (select ri.item_id from coupons.coupon_reservation_items ri where ri.reservation_id=$1) returning i.id`, [input.reservationId]);
+      // Opt-in one-time credentials: a batch may set consumeOnDeliver=true so a
+      // committed delivery burns the code instead of returning it to the pool.
+      // Default behaviour (reusable rotation) is unchanged.
+      const reusable = await client.query(`update coupons.coupon_items i
+        set status=case when b.purpose='data' and coalesce((b.metadata_json->>'consumeOnDeliver')::boolean, false) then 'consumed' else 'available' end,
+            reserved_until=null,
+            consumed_at=case when b.purpose='data' and coalesce((b.metadata_json->>'consumeOnDeliver')::boolean, false) then now() else null end
+        from coupons.coupon_batches b
+        where i.batch_id=b.id and i.status='reserved'
+          and i.id in (select ri.item_id from coupons.coupon_reservation_items ri where ri.reservation_id=$1)
+        returning i.id`, [input.reservationId]);
       if (expectedItemCount <= 0 || (reusable.rowCount ?? 0) !== expectedItemCount) throw new Error('COUPON_RESERVATION_INCONSISTENT');
       await client.query("update coupons.coupon_reservations set status='committed',reason=null,finalized_at=now(),updated_at=now() where id=$1", [input.reservationId]);
       const committed = await client.query('select * from coupons.coupon_reservations where id=$1', [input.reservationId]);
@@ -2345,6 +2354,14 @@ export class PostgresStore implements Store {
       throw error;
     } finally { client.release(); }
   }
+  async patchCredentialRefMetadata(input: { adminId: string; credentialId: string; metadata: Record<string, string> }): Promise<void> {
+    await this.pool.query(`update accounts.credential_values v set metadata_json=$2::jsonb, updated_at=now()
+      from accounts.credential_refs r
+      where v.credential_ref_id=r.id and r.id=$1
+        and exists (select 1 from auth.account_scopes scope where scope.account_id=r.account_id and scope.admin_id=$3 and scope.status='active' and (scope.expires_at is null or scope.expires_at>now()))`,
+      [input.credentialId, JSON.stringify(input.metadata), input.adminId]);
+  }
+
   async updateCredentialRefStatus(input: { adminId: string; credentialId: string; expectedVersion: number; status: CredentialRefStatus }): Promise<CredentialRefRecord | undefined> {
     const current = await this.getCredentialRef(input.adminId, input.credentialId);
     if (!current) return undefined;

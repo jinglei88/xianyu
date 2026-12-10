@@ -74,6 +74,8 @@ function toBatchVM(payload: CouponPayload): CouponBatchVM {
     createdAt: payload.createdAt,
     metadata: payload.metadata,
     contentPreview: payload.contentPreview,
+    remainingDataContent: payload.remainingDataContent,
+    deliveredItems: payload.deliveredItems,
   };
 }
 

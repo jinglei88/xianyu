@@ -51,6 +51,22 @@ test('release makes inventory available and the same execution key can reopen a 
   assert.equal((await value.store.getCouponBatch(value.admin.id, value.batch.id))?.items?.filter((item) => item.status === 'reserved').length, 1);
 });
 
+test('data batches that opt into consumeOnDeliver burn the committed code', async () => {
+  const store = new MemoryStore();
+  const admin = await store.createAdmin({ email: `coupon-onetime-${Date.now()}@example.com`, passwordHash: 'hash', displayName: 'Coupon One-time Test' });
+  const account = await store.createAccount({ adminId: admin.id, platform: 'xianyu', sellerRef: `coupon-onetime-${Date.now()}` });
+  const batch = await store.createCouponBatch({ adminId: admin.id, accountId: account.id, label: 'One-time Batch', purpose: 'data', metadata: { dataContent: 'code-1\ncode-2', consumeOnDeliver: true } });
+  const value = { store, admin, account, batch };
+  const first = await value.store.reserveCoupon(reservationInput(value, 'data-key-first'));
+  const committed = await value.store.commitCouponReservation({ adminId: value.admin.id, reservationId: first.reservationId, executionKey: 'data-key-first' });
+  assert.equal(committed.status, 'committed');
+  const afterCommit = await value.store.getCouponBatch(value.admin.id, value.batch.id);
+  assert.equal(afterCommit?.items?.filter((item) => item.status === 'consumed').length, 1);
+  assert.equal(afterCommit?.items?.filter((item) => item.status === 'available').length, 1);
+  const second = await value.store.reserveCoupon(reservationInput(value, 'data-key-second'));
+  assert.notEqual(second.items[0]?.content, first.items[0]?.content);
+});
+
 test('commit is idempotent and prevents release after finalization', async () => {
   const value = await fixture(1);
   const input = reservationInput(value, 'commit-key');

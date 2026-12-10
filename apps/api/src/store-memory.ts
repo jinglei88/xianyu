@@ -1147,7 +1147,19 @@ export class MemoryStore implements Store {
       const selected = reservation.items.map((item) => this.couponItems.get(item.itemId));
       if (selected.some((item) => !item || item.status !== 'reserved')) throw new Error('COUPON_RESERVATION_INCONSISTENT');
       const nowIso = new Date().toISOString();
-      for (const item of selected as CouponItemRecord[]) { item.status = 'available'; item.reservedUntil = undefined; item.consumedAt = undefined; }
+      for (const item of selected as CouponItemRecord[]) {
+        const batch = this.couponBatches.get(item.batchId);
+        if (batch?.purpose === 'data' && batch.metadata?.consumeOnDeliver === true) {
+          // One-time credentials must not be reissued to another buyer.
+          item.status = 'consumed';
+          item.consumedAt = nowIso;
+          item.reservedUntil = undefined;
+        } else {
+          item.status = 'available';
+          item.reservedUntil = undefined;
+          item.consumedAt = undefined;
+        }
+      }
       reservation.status = 'committed';
       reservation.updatedAt = nowIso;
       reservation.finalizedAt = nowIso;
@@ -1947,6 +1959,12 @@ export class MemoryStore implements Store {
     this.credentialRefSecrets.set(row.id, input.secretCiphertext);
     return { ...row, metadata: { ...row.metadata }, canReveal: false };
   }
+  async patchCredentialRefMetadata(input: { adminId: string; credentialId: string; metadata: Record<string, string> }): Promise<void> {
+    const row = this.credentialRefs.get(input.credentialId);
+    if (!row || !(await this.hasAccountScope(input.adminId, row.accountId))) return;
+    row.metadata = { ...(row.metadata ?? {}), ...input.metadata };
+  }
+
   async updateCredentialRefStatus(input: { adminId: string; credentialId: string; expectedVersion: number; status: CredentialRefStatus }): Promise<CredentialRefRecord | undefined> {
     const row = this.credentialRefs.get(input.credentialId);
     if (!row || !(await this.hasAccountScope(input.adminId, row.accountId))) return undefined;
