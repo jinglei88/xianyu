@@ -37,6 +37,8 @@ export interface CouponApiConfig {
 }
 
 export interface CouponBatchMetadata {
+  /** Burn a data-mode credential on successful delivery instead of returning it to the pool. */
+  consumeOnDeliver?: boolean;
   description?: string;
   delaySeconds?: number;
   useNoLogisticsForm?: boolean;

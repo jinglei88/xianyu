@@ -1553,13 +1553,13 @@ export class PostgresStore implements Store {
       if (!guarded.rows[0] && new Date(String(row.lease_until)).getTime() <= Date.now()) { await this.expireCouponReservations(client); throw new Error('COUPON_RESERVATION_EXPIRED'); }
       const expectedItems = await client.query('select count(*)::int as count from coupons.coupon_reservation_items where reservation_id=$1', [input.reservationId]);
       const expectedItemCount = Number(expectedItems.rows[0]?.count ?? 0);
-      // Data-purpose batches hold one-time credentials (activation codes). Consume the
-      // reserved item on a successful commit so the same code is never delivered twice.
-      // Reusable purposes (text/api/image) keep the legacy release-to-pool behaviour.
+      // Opt-in one-time credentials: a batch may set consumeOnDeliver=true so a
+      // committed delivery burns the code instead of returning it to the pool.
+      // Default behaviour (reusable rotation) is unchanged.
       const reusable = await client.query(`update coupons.coupon_items i
-        set status=case when b.purpose='data' then 'consumed' else 'available' end,
+        set status=case when b.purpose='data' and coalesce((b.metadata_json->>'consumeOnDeliver')::boolean, false) then 'consumed' else 'available' end,
             reserved_until=null,
-            consumed_at=case when b.purpose='data' then now() else null end
+            consumed_at=case when b.purpose='data' and coalesce((b.metadata_json->>'consumeOnDeliver')::boolean, false) then now() else null end
         from coupons.coupon_batches b
         where i.batch_id=b.id and i.status='reserved'
           and i.id in (select ri.item_id from coupons.coupon_reservation_items ri where ri.reservation_id=$1)

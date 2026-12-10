@@ -1147,7 +1147,19 @@ export class MemoryStore implements Store {
       const selected = reservation.items.map((item) => this.couponItems.get(item.itemId));
       if (selected.some((item) => !item || item.status !== 'reserved')) throw new Error('COUPON_RESERVATION_INCONSISTENT');
       const nowIso = new Date().toISOString();
-      for (const item of selected as CouponItemRecord[]) { item.status = 'available'; item.reservedUntil = undefined; item.consumedAt = undefined; }
+      for (const item of selected as CouponItemRecord[]) {
+        const batch = this.couponBatches.get(item.batchId);
+        if (batch?.purpose === 'data' && batch.metadata?.consumeOnDeliver === true) {
+          // One-time credentials must not be reissued to another buyer.
+          item.status = 'consumed';
+          item.consumedAt = nowIso;
+          item.reservedUntil = undefined;
+        } else {
+          item.status = 'available';
+          item.reservedUntil = undefined;
+          item.consumedAt = undefined;
+        }
+      }
       reservation.status = 'committed';
       reservation.updatedAt = nowIso;
       reservation.finalizedAt = nowIso;
