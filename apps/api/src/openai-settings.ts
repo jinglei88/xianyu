@@ -152,15 +152,29 @@ export class OpenAISettingsService {
   async test(input: OpenAIConfigInput): Promise<{ ok: true; provider: string; model: string; latencyMs: number; models: ProviderModel[] }> {
     const normalized = normalizeInput(input, this.wireApi);
     const restrictedEndpoints = await this.endpointPolicy.restricted(input.adminId, normalized);
+    let current: Awaited<ReturnType<typeof this.store.getCredentialRef>> | undefined;
     if (input.configId) {
-      const current = await this.store.getCredentialRef(input.adminId, input.configId);
+      current = await this.store.getCredentialRef(input.adminId, input.configId);
       if (!current || current.accountId !== input.accountId || current.status === 'revoked') throw new ServiceError(404, 'NOT_FOUND', '模型配置不存在');
     }
     if (!(await this.store.hasAccountScope(input.adminId, input.accountId))) throw new ServiceError(403, 'FORBIDDEN', 'account scope required');
     const secret = await this.resolveSecret(input.adminId, input.accountId, input.configId, normalized.apiKey);
     const started = Date.now();
-    const models = await this.fetchModels({ baseUrl: normalized.baseUrl, apiKey: secret, timeoutMs: normalized.timeoutMs, restrictedEndpoints });
-    return { ok: true, provider: normalized.provider, model: normalized.model, latencyMs: Date.now() - started, models };
+    try {
+      const models = await this.fetchModels({ baseUrl: normalized.baseUrl, apiKey: secret, timeoutMs: normalized.timeoutMs, restrictedEndpoints });
+      if (current) await this.recordConnectivity(input.adminId, current, 'passed');
+      return { ok: true, provider: normalized.provider, model: normalized.model, latencyMs: Date.now() - started, models };
+    } catch (error) {
+      if (current) await this.recordConnectivity(input.adminId, current, 'failed');
+      throw error;
+    }
+  }
+
+  /** Persist the last probe outcome so the settings page can show it after a restart. */
+  private async recordConnectivity(adminId: string, ref: { id: string; version: number; metadata?: Record<string, string> }, status: 'passed' | 'failed'): Promise<void> {
+    try {
+      await this.store.patchCredentialRefMetadata({ adminId, credentialId: ref.id, metadata: { ...(ref.metadata ?? {}), lastConnectivity: status, lastConnectivityAt: new Date().toISOString() } });
+    } catch { /* best effort: connectivity bookkeeping must never fail the probe */ }
   }
 
   async listModels(input: { adminId: string; accountId: string; configId?: string }): Promise<ProviderModel[]> {

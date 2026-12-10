@@ -74,7 +74,7 @@ function getPreviewText(batch: CouponBatchVM): string {
   const preview = batch.contentPreview;
   const metadata = batch.metadata;
   if (batch.purpose === 'text') return preview?.text || metadata?.textContent || '—';
-  if (batch.purpose === 'data') return metadata?.dataContent ? '已配置批量数据' : '未配置批量数据';
+  if (batch.purpose === 'data') { const stats = batch.contentPreview?.itemStats; if (stats && stats.total > 0) return `可发 ${stats.available} · 已发 ${stats.consumed}`; return (metadata?.dataContent || batch.contentPreview?.hasDataContent) ? '已配置批量数据' : '未配置批量数据'; }
   if (batch.purpose === 'api') return preview?.apiUrl || metadata?.apiConfig?.url || '—';
   return preview?.imageUrls?.join('、') || metadata?.imageUrls?.join('、') || '暂无图片';
 }

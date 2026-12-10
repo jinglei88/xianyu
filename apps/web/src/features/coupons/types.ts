@@ -50,7 +50,9 @@ export interface CouponBatchVM {
   items?: CouponItemVM[];
   createdAt?: string;
   metadata?: CouponMetadataVM;
-  contentPreview?: { text?: string; apiUrl?: string; imageUrls?: string[] };
+  contentPreview?: { text?: string; apiUrl?: string; imageUrls?: string[]; hasDataContent?: boolean; itemStats?: { total: number; available: number; reserved: number; consumed: number } };
+  remainingDataContent?: string;
+  deliveredItems?: Array<{ content: string; consumedAt?: string }>;
 }
 
 export interface CouponMutationVM {

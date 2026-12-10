@@ -301,8 +301,17 @@ export class CouponService {
     const listMetadata = { description: metadata.description, delaySeconds: metadata.delaySeconds, useNoLogisticsForm: metadata.useNoLogisticsForm, dockable: metadata.dockable, price: metadata.price, feePayer: metadata.feePayer, minPrice: metadata.minPrice, dockVisibility: metadata.dockVisibility, multiSpec: metadata.multiSpec, specName: metadata.specName, specValue: metadata.specValue };
     const publicBatchId = this.publicBatchId(batch);
     const bindingViews = (batch.bindings ?? []).map((binding) => this.toBindingView(binding, publicBatchId));
-    const result: Record<string, unknown> = { batchId: publicBatchId, id: publicBatchId, accountId: batch.accountId, label: batch.label, purpose: batch.purpose, status: batch.status, version: batch.version, updatedAt: batch.updatedAt, createdAt: batch.createdAt, metadata: detail ? detailMetadata : listMetadata, contentPreview: { text: metadata.textContent ? metadata.textContent.slice(0, 140) : undefined, apiUrl: metadata.apiConfig?.url, imageUrls }, productBindings: bindingViews.filter((binding) => binding.status === 'active') };
-    if (detail) result.items = items.map((item) => this.toItemView(item, publicBatchId));
+    const itemStats = { total: items.length, available: items.filter((item) => item.status === 'available').length, reserved: items.filter((item) => item.status === 'reserved').length, consumed: items.filter((item) => item.status === 'consumed').length };
+    const result: Record<string, unknown> = { batchId: publicBatchId, id: publicBatchId, accountId: batch.accountId, label: batch.label, purpose: batch.purpose, status: batch.status, version: batch.version, updatedAt: batch.updatedAt, createdAt: batch.createdAt, metadata: detail ? detailMetadata : listMetadata, contentPreview: { text: metadata.textContent ? metadata.textContent.slice(0, 140) : undefined, apiUrl: metadata.apiConfig?.url, imageUrls, hasDataContent: Boolean(metadata.dataContent), itemStats }, productBindings: bindingViews.filter((binding) => binding.status === 'active') };
+    if (detail) {
+      result.items = items.map((item) => this.toItemView(item, publicBatchId));
+      // Data batches hold one-time credentials: keep delivered codes out of the editable
+      // content box and expose them through a dedicated read-only list instead.
+      if (batch.purpose === 'data' && items.length > 0) {
+        result.remainingDataContent = items.filter((item) => item.status !== 'consumed').map((item) => item.content).join('\n');
+        result.deliveredItems = items.filter((item) => item.status === 'consumed').map((item) => ({ content: item.content, consumedAt: item.consumedAt }));
+      }
+    }
     if (detail) result.bindings = bindingViews;
     return result;
   }

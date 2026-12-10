@@ -1947,6 +1947,12 @@ export class MemoryStore implements Store {
     this.credentialRefSecrets.set(row.id, input.secretCiphertext);
     return { ...row, metadata: { ...row.metadata }, canReveal: false };
   }
+  async patchCredentialRefMetadata(input: { adminId: string; credentialId: string; metadata: Record<string, string> }): Promise<void> {
+    const row = this.credentialRefs.get(input.credentialId);
+    if (!row || !(await this.hasAccountScope(input.adminId, row.accountId))) return;
+    row.metadata = { ...(row.metadata ?? {}), ...input.metadata };
+  }
+
   async updateCredentialRefStatus(input: { adminId: string; credentialId: string; expectedVersion: number; status: CredentialRefStatus }): Promise<CredentialRefRecord | undefined> {
     const row = this.credentialRefs.get(input.credentialId);
     if (!row || !(await this.hasAccountScope(input.adminId, row.accountId))) return undefined;

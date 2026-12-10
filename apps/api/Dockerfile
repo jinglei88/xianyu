@@ -10,18 +10,15 @@ FROM node:24-bookworm-slim
 WORKDIR /app
 ENV NODE_ENV=production
 ENV TZ=Asia/Shanghai
-RUN sed -i 's|deb.debian.org|mirrors.aliyun.com|g' /etc/apt/sources.list.d/debian.sources \
+RUN sed -i 's|deb.debian.org|mirrors.tuna.tsinghua.edu.cn|g' /etc/apt/sources.list.d/debian.sources \
     && apt-get update \
-    && apt-get install -y --no-install-recommends wget ca-certificates fonts-noto-cjk \
+    && apt-get install -y --no-install-recommends ca-certificates wget \
     && wget -q -O /tmp/google-chrome.deb https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb \
     && apt-get install -y --no-install-recommends /tmp/google-chrome.deb \
+    && apt-get install -y --no-install-recommends xvfb xauth unzip fonts-noto-cjk \
     && rm -f /tmp/google-chrome.deb \
     && rm -rf /var/lib/apt/lists/* \
     && google-chrome --version
-RUN sed -i 's|deb.debian.org|mirrors.aliyun.com|g' /etc/apt/sources.list.d/debian.sources \
-    && apt-get update \
-    && apt-get install -y --no-install-recommends unzip xvfb xauth \
-    && rm -rf /var/lib/apt/lists/*
 COPY package*.json ./
 RUN npm install --omit=dev
 COPY --from=build /app/dist ./dist

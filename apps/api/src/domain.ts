@@ -1508,6 +1508,7 @@ export interface Store {
   updateCredentialRef(input: { adminId: string; credentialId: string; expectedVersion: number; provider?: string; alias?: string; label?: string; metadata?: Record<string, string> }): Promise<CredentialRefRecord | undefined>;
   rotateCredentialRef(input: { adminId: string; credentialId: string; expectedVersion: number; secretCiphertext: string; fingerprint: string }): Promise<CredentialRefRecord | undefined>;
   updateCredentialRefStatus(input: { adminId: string; credentialId: string; expectedVersion: number; status: CredentialRefStatus }): Promise<CredentialRefRecord | undefined>;
+  patchCredentialRefMetadata(input: { adminId: string; credentialId: string; metadata: Record<string, string> }): Promise<void>;
   getModelProviderConfigGeneration(adminId: string, accountId: string): Promise<number | undefined>;
   bumpModelProviderConfigGeneration(input: { adminId: string; accountId: string }): Promise<number | undefined>;
   getModelProviderRouting(adminId: string, accountId: string): Promise<ModelProviderRoutingRecord | undefined>;

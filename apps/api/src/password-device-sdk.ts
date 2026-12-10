@@ -74,7 +74,7 @@ export class OfficialPasswordDeviceFactory implements PasswordDeviceFactory{
       page=await owner.newPage();await installCapture(owner,page);
       await page.goto(miniUrl,{waitUntil:'domcontentloaded',timeout});
       // Patchright defaults to an isolated world; official SDK objects live in the document's main world.
-      const read=()=>page.evaluate(deviceState,undefined,undefined,false);
+      const read=()=>page.evaluate(deviceState,undefined);
       const deadline=Date.now()+timeout;let state=await read();
       while((!state.ready||!state.fields.deviceId||!state.fields.ua)&&Date.now()<deadline){await input.assertActive();input.signal.throwIfAborted();await page.waitForTimeout(200);state=await read();}
       if(!state.ready||!state.fields.ua||!state.fields.deviceId)throw new Error('PASSWORD_DEVICE_SDK_NOT_READY',{cause:{ready:state.ready,fieldLengths:Object.fromEntries(Object.entries(state.fields).map(([key,value])=>[key,value.length])),blocked:[...blocked]}});
@@ -87,18 +87,18 @@ export class OfficialPasswordDeviceFactory implements PasswordDeviceFactory{
           await input.assertActive();input.signal.throwIfAborted();if(closed)throw new Error('PASSWORD_DEVICE_CLOSED');if(pending)throw new Error('PASSWORD_DEVICE_BUSY');
           const target=new URL(request.url);if(!this.options.fixture&&(!/(^|\.)goofish\.com$/.test(target.hostname)||target.protocol!=='https:'||target.port||target.username||target.password))throw new Error('PASSWORD_DEVICE_REQUEST_ORIGIN');
           if(target.pathname==='/newlogin/login.do'&&request.body){
-            const current=await page.evaluate(deviceState,undefined,undefined,false),body=new URLSearchParams(request.body);
+            const current=await page.evaluate(deviceState,undefined),body=new URLSearchParams(request.body);
             if(!current.ready||!current.fields.ua||!current.fields.deviceId)throw new Error('PASSWORD_DEVICE_SDK_NOT_READY');
             for(const[key,value]of Object.entries(current.fields))body.set(key,value);
             request={...request,body:body.toString()};
           }
           const signingPage=request.headers.origin===new URL(home).origin&&target.hostname!=='passport.goofish.com'?homePage:page;
-          if(signingPage===homePage&&!this.options.fixture){const readyUntil=Date.now()+timeout;while(!await homePage.evaluate(()=>!!(window as any).__baxia__?.getFYModule?.fyObj,undefined,undefined,false)){if(Date.now()>readyUntil)throw new Error('PASSWORD_DEVICE_SDK_NOT_READY');await input.assertActive();input.signal.throwIfAborted();await homePage.waitForTimeout(100);}}
+          if(signingPage===homePage&&!this.options.fixture){const readyUntil=Date.now()+timeout;while(!await homePage.evaluate(()=>!!(window as any).__baxia__?.getFYModule?.fyObj)){if(Date.now()>readyUntil)throw new Error('PASSWORD_DEVICE_SDK_NOT_READY');await input.assertActive();input.signal.throwIfAborted();await homePage.waitForTimeout(100);}}
           let timer:ReturnType<typeof setTimeout>;
           const nonce=randomUUID();
-          const requiresSignature=this.options.fixture||target.pathname==='/newlogin/login.do'?true:await signingPage.evaluate(url=>{const configured=(window as any).__baxia__?.options?.checkApiPath;return Array.isArray(configured)?configured.some(check=>check(url)):typeof configured==='function'&&configured(url);},request.url,undefined,false);
+          const requiresSignature=this.options.fixture||target.pathname==='/newlogin/login.do'?true:await signingPage.evaluate((url)=>{const configured=(window as any).__baxia__?.options?.checkApiPath;return Array.isArray(configured)?configured.some(check=>check(url)):typeof configured==='function'&&Boolean((configured as (value:string)=>unknown)(url));},request.url);
           const result=new Promise<PasswordDeviceRequest>((resolve,reject)=>{pending={request,page:signingPage,nonce,requiresSignature,resolve,reject};timer=setTimeout(()=>{pending=undefined;void close().catch(()=>undefined);reject(new Error('PASSWORD_DEVICE_SIGNATURE_TIMEOUT'));},timeout);});
-          const send=signingPage.evaluate(async(value)=>{await new Promise<void>(resolve=>{const xhr=new XMLHttpRequest();(window as unknown as {__xianyuDeviceCapture(xhr:XMLHttpRequest,nonce:string):void}).__xianyuDeviceCapture(xhr,value.nonce);xhr.open(value.request.method,value.request.url);xhr.withCredentials=true;for(const [name,content]of Object.entries(value.request.headers))if(['accept','content-type','x-requested-with'].includes(name.toLowerCase()))xhr.setRequestHeader(name,content);xhr.onload=()=>resolve();xhr.onerror=()=>resolve();xhr.send(value.request.body??null);});},{request,nonce},undefined,false).catch(error=>{pending?.reject(new Error('PASSWORD_DEVICE_CONTEXT_FAILED',{cause:error}));});
+          const send=signingPage.evaluate(async(value)=>{await new Promise<void>(resolve=>{const xhr=new XMLHttpRequest();(window as unknown as {__xianyuDeviceCapture(xhr:XMLHttpRequest,nonce:string):void}).__xianyuDeviceCapture(xhr,value.nonce);xhr.open(value.request.method,value.request.url);xhr.withCredentials=true;for(const [name,content]of Object.entries(value.request.headers))if(['accept','content-type','x-requested-with'].includes(name.toLowerCase()))xhr.setRequestHeader(name,content);xhr.onload=()=>resolve();xhr.onerror=()=>resolve();xhr.send(value.request.body??null);});},{request,nonce}).catch(error=>{pending?.reject(new Error('PASSWORD_DEVICE_CONTEXT_FAILED',{cause:error}));});
           try{const signed=await result;await send;await input.assertActive();return signed;}finally{clearTimeout(timer!);pending=undefined;}
         },
         close:async()=>{input.signal.removeEventListener('abort',aborted);await close();},

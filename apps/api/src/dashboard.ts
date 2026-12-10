@@ -173,6 +173,7 @@ function buildProductRank(products: ProductRecord[], orders: OrderRecord[]): Das
   }
 
   return [...products]
+    .filter((product) => product.status !== 'archived')
     .map((product) => {
       const orderCount = ordersByProduct.get(product.id) ?? ordersByTitle.get(product.title) ?? 0;
       const published = product.status === 'published' || product.status === 'ready';
